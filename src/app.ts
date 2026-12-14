@@ -1,5 +1,6 @@
 import express from 'express';
 import { errorHandler } from './middleware/errorHandler';
+import { authRouter } from './routes/auth.routes';
 import { healthRouter } from './routes/health.routes';
 
 /**
@@ -10,6 +11,7 @@ export function createApp() {
 
   app.use(express.json());
   app.use('/health', healthRouter);
+  app.use('/api/auth', authRouter);
 
   app.use(errorHandler);
   return app;

@@ -1,4 +1,5 @@
 import { NextFunction, Request, Response } from 'express';
+import { ZodError } from 'zod';
 
 export class HttpError extends Error {
   public readonly statusCode: number;
@@ -19,6 +20,17 @@ export function errorHandler(
   res: Response,
   _next: NextFunction
 ): void {
+  if (err instanceof ZodError) {
+    res.status(400).json({
+      error: 'Validation error',
+      details: err.issues.map((issue) => ({
+        path: issue.path.join('.'),
+        message: issue.message,
+      })),
+    });
+    return;
+  }
+
   if (err instanceof HttpError) {
     res.status(err.statusCode).json({ error: err.message });
     return;

@@ -11,6 +11,8 @@ export interface AppConfig {
   pgDatabase?: string;
   pgUser?: string;
   pgPassword?: string;
+  jwtSecret?: string;
+  jwtExpiresIn: string;
 }
 
 /**
@@ -26,5 +28,18 @@ export function loadConfig(): AppConfig {
     pgDatabase: process.env.PGDATABASE || undefined,
     pgUser: process.env.PGUSER || undefined,
     pgPassword: process.env.PGPASSWORD || undefined,
+    jwtSecret: process.env.JWT_SECRET || undefined,
+    jwtExpiresIn: process.env.JWT_EXPIRES_IN || '24h',
   };
+}
+
+/**
+ * Returns JWT_SECRET from environment or throws so secrets are never silently defaulted.
+ */
+export function requireJwtSecret(): string {
+  const secret = process.env.JWT_SECRET;
+  if (!secret || secret.trim().length < 32) {
+    throw new Error('JWT_SECRET must be set in .env and be at least 32 characters long');
+  }
+  return secret;
 }
