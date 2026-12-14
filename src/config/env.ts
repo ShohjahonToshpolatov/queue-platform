@@ -18,6 +18,8 @@ export interface AppConfig {
   telegramBotUsername?: string;
   superAdminEmail?: string;
   superAdminPassword?: string;
+  redisUrl?: string;
+  reminderLeadMinutes?: number;
 }
 
 /**
@@ -40,6 +42,8 @@ export function loadConfig(): AppConfig {
     telegramBotUsername: process.env.TELEGRAM_BOT_USERNAME || undefined,
     superAdminEmail: process.env.SUPER_ADMIN_EMAIL || undefined,
     superAdminPassword: process.env.SUPER_ADMIN_PASSWORD || undefined,
+    redisUrl: process.env.REDIS_URL || undefined,
+    reminderLeadMinutes: Number(process.env.REMINDER_LEAD_MINUTES || 60),
   };
 }
 

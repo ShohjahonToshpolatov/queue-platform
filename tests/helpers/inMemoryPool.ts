@@ -827,6 +827,15 @@ export class InMemoryPool {
       return { rows: enriched, rowCount: enriched.length } as unknown as QueryResult;
     }
 
+    if (sql.startsWith('SELECT status FROM bookings WHERE id = $1')) {
+      const [bookingId, businessId] = params as [string, string];
+      const booking = this.bookings.find(
+        (b) => b.id === bookingId && b.business_id === businessId
+      );
+      const rows = booking ? [{ status: booking.status }] : [];
+      return { rows, rowCount: rows.length } as unknown as QueryResult;
+    }
+
     if (sql.startsWith('UPDATE bookings SET status = $1')) {
       const [status, bookingId, businessId] = params as [string, string, string];
       const booking = this.bookings.find(

@@ -2,6 +2,7 @@ import cors from 'cors';
 import express from 'express';
 import { rateLimit } from 'express-rate-limit';
 import helmet from 'helmet';
+import pinoHttp from 'pino-http';
 import { Pool } from 'pg';
 import { loadConfig } from './config/env';
 import { pool } from './db/pool';
@@ -15,6 +16,7 @@ import { healthRouter } from './routes/health.routes';
 import { serviceRouter } from './routes/service.routes';
 import { staffRouter } from './routes/staff.routes';
 import { workingHoursRouter } from './routes/workingHours.routes';
+import { logger } from './utils/logger';
 
 export interface CreateAppOptions {
   dbPool?: Pool;
@@ -30,6 +32,7 @@ export function createApp(options: CreateAppOptions = {}) {
 
   app.locals.dbPool = options.dbPool ?? pool;
 
+  app.use(pinoHttp({ logger }));
   app.use(helmet());
   app.use(
     cors({

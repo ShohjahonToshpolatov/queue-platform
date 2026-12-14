@@ -318,6 +318,31 @@ export async function updateBookingStatus(
   status: (typeof BOOKING_STATUSES)[number],
   dbPool: Pool = pool
 ): Promise<BookingRecord> {
+  const current = await dbPool.query<{ status: (typeof BOOKING_STATUSES)[number] }>(
+    `SELECT status
+     FROM bookings
+     WHERE id = $1 AND business_id = $2`,
+    [bookingId, businessId]
+  );
+  const currentStatus = current.rows[0]?.status;
+  if (!currentStatus) {
+    throw new HttpError(404, 'Booking not found');
+  }
+
+  const allowedTransitions: Record<
+    (typeof BOOKING_STATUSES)[number],
+    (typeof BOOKING_STATUSES)[number][]
+  > = {
+    pending: ['confirmed', 'cancelled'],
+    confirmed: ['completed', 'cancelled'],
+    cancelled: [],
+    completed: [],
+  };
+
+  if (status !== currentStatus && !allowedTransitions[currentStatus].includes(status)) {
+    throw new HttpError(400, `Cannot transition booking from ${currentStatus} to ${status}`);
+  }
+
   const result = await dbPool.query<BookingRecord>(
     `UPDATE bookings
      SET status = $1, updated_at = NOW()

@@ -1,13 +1,14 @@
 import { requireTelegramBotToken } from '../config/env';
 import { pool } from '../db/pool';
+import { logger } from '../utils/logger';
 import { createBookingBot } from './bookingBot';
 
 const token = requireTelegramBotToken();
 const bot = createBookingBot(token, pool);
 
 bot.catch((err) => {
-  console.error('Telegram bot error:', err.error);
+  logger.error({ err: err.error }, 'Telegram bot error');
 });
 
-console.log('Starting Queue Platform Telegram bot...');
+logger.info('Starting Queue Platform Telegram bot');
 bot.start();

@@ -1,5 +1,6 @@
 import { NextFunction, Request, Response } from 'express';
 import { ZodError } from 'zod';
+import { logger } from '../utils/logger';
 
 export class HttpError extends Error {
   public readonly statusCode: number;
@@ -42,6 +43,6 @@ export function errorHandler(
     return;
   }
 
-  console.error('Unhandled error:', err);
+  logger.error({ err }, 'Unhandled request error');
   res.status(500).json({ error: 'Internal server error' });
 }

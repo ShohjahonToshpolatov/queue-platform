@@ -222,4 +222,30 @@ describe('Booking API & double-booking prevention', () => {
       });
     expect(crossBook.status).toBe(404);
   });
+
+  it('rejects invalid booking lifecycle transitions', async () => {
+    const availRes = await request(app)
+      .get('/api/bookings/availability')
+      .query({ staffId: staffIdA, serviceId: serviceIdA, date: targetDate })
+      .set('Authorization', `Bearer ${tokenA}`);
+    const firstSlot = availRes.body.slots[0];
+
+    const pendingBooking = await request(app)
+      .post('/api/bookings')
+      .set('Authorization', `Bearer ${tokenA}`)
+      .send({
+        staffId: staffIdA,
+        serviceId: serviceIdA,
+        startTime: firstSlot.startTime,
+        client: { fullName: 'Pending Client', phone: '+998901111111' },
+        status: 'pending',
+      });
+    expect(pendingBooking.status).toBe(201);
+
+    const invalidComplete = await request(app)
+      .patch(`/api/bookings/${pendingBooking.body.booking.id}/status`)
+      .set('Authorization', `Bearer ${tokenA}`)
+      .send({ status: 'completed' });
+    expect(invalidComplete.status).toBe(400);
+  });
 });
