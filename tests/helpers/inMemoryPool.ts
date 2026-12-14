@@ -208,6 +208,19 @@ export class InMemoryPool {
     }
 
     // SERVICES
+    if (sql.startsWith('SELECT id, name, duration_minutes, price_amount FROM services WHERE business_id = $1 AND is_active = TRUE')) {
+      const [businessId] = params as [string];
+      const rows = this.services
+        .filter((s) => s.business_id === businessId && s.is_active)
+        .map((s) => ({
+          id: s.id,
+          name: s.name,
+          duration_minutes: s.duration_minutes,
+          price_amount: s.price_amount,
+        }));
+      return { rows, rowCount: rows.length } as unknown as QueryResult;
+    }
+
     if (sql.startsWith('SELECT id, business_id, name, duration_minutes, price_amount, is_active')) {
       if (sql.includes('WHERE id = $1 AND business_id = $2')) {
         const [id, businessId] = params as [string, string];
@@ -313,6 +326,19 @@ export class InMemoryPool {
     }
 
     // STAFF
+    if (sql.startsWith('SELECT s.id, s.full_name, s.role_title FROM staff s INNER JOIN staff_services ss')) {
+      const [businessId, serviceId] = params as [string, string];
+      const assignedIds = new Set(
+        this.staffServices
+          .filter((ss) => ss.business_id === businessId && ss.service_id === serviceId)
+          .map((ss) => ss.staff_id)
+      );
+      const rows = this.staff
+        .filter((s) => s.business_id === businessId && s.is_active && assignedIds.has(s.id))
+        .map((s) => ({ id: s.id, full_name: s.full_name, role_title: s.role_title }));
+      return { rows, rowCount: rows.length } as unknown as QueryResult;
+    }
+
     if (sql.includes('FROM staff s LEFT JOIN staff_services ss')) {
       if (sql.includes('WHERE s.id = $1 AND s.business_id = $2')) {
         const [id, businessId] = params as [string, string];

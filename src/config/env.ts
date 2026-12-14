@@ -14,6 +14,8 @@ export interface AppConfig {
   jwtSecret?: string;
   jwtExpiresIn: string;
   corsOrigin?: string;
+  telegramBotToken?: string;
+  telegramBotUsername?: string;
 }
 
 /**
@@ -32,6 +34,8 @@ export function loadConfig(): AppConfig {
     jwtSecret: process.env.JWT_SECRET || undefined,
     jwtExpiresIn: process.env.JWT_EXPIRES_IN || '24h',
     corsOrigin: process.env.CORS_ORIGIN || undefined,
+    telegramBotToken: process.env.TELEGRAM_BOT_TOKEN || undefined,
+    telegramBotUsername: process.env.TELEGRAM_BOT_USERNAME || undefined,
   };
 }
 
@@ -44,4 +48,15 @@ export function requireJwtSecret(): string {
     throw new Error('JWT_SECRET must be set in .env and be at least 32 characters long');
   }
   return secret;
+}
+
+/**
+ * Returns TELEGRAM_BOT_TOKEN from environment or throws when starting the bot.
+ */
+export function requireTelegramBotToken(): string {
+  const token = process.env.TELEGRAM_BOT_TOKEN;
+  if (!token || token.trim().length === 0) {
+    throw new Error('TELEGRAM_BOT_TOKEN must be set in .env');
+  }
+  return token;
 }
