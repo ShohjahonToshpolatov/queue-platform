@@ -57,7 +57,7 @@ Clients book appointments via a shared **Telegram bot** (`t.me/<bot>?start=<busi
 
 ### 1. Prerequisites
 
-- Node.js 20+
+- Node.js 22+
 - PostgreSQL 15+ (with `pgcrypto` and `btree_gist` extensions available)
 - A Telegram bot token from `@BotFather` (only required to run the bot process)
 
