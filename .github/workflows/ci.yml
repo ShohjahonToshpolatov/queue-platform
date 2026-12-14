@@ -1,0 +1,31 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+      - run: npm audit --omit=dev
+      - run: npm ci --prefix admin
+      - run: npm run build --prefix admin
+      - name: Validate Docker Compose
+        env:
+          POSTGRES_PASSWORD: ci-test-password
+          JWT_SECRET: ci-test-jwt-secret-that-is-at-least-32-chars
+          TELEGRAM_BOT_TOKEN: 123456:ci-test-token
+        run: docker compose config --quiet

@@ -127,6 +127,8 @@ cd admin && npm run build
 | `TELEGRAM_BOT_USERNAME` | Bot username (without `@`) for generating `t.me/<bot>?start=<business_code>` links |
 | `SUPER_ADMIN_EMAIL` | Optional email for seeding the platform `super_admin` account on startup |
 | `SUPER_ADMIN_PASSWORD` | Optional password for seeding the platform `super_admin` account on startup |
+| `REDIS_URL` | Redis connection URL used by BullMQ reminder jobs |
+| `REMINDER_LEAD_MINUTES` | Reminder window in minutes (default `60`) |
 
 In `admin/.env.example`:
 
@@ -160,3 +162,30 @@ In `admin/.env.example`:
    - **API Service:** Build `npm install && npm run build`, Start `npm run migrate:prod && npm start`, Variables: `NODE_ENV=production`, `DATABASE_URL=${{Postgres.DATABASE_URL}}`, `JWT_SECRET`, `JWT_EXPIRES_IN=24h`, `CORS_ORIGIN`.
    - **Bot Worker:** Build `npm install && npm run build`, Start `npm run bot:prod`, Variables: `NODE_ENV=production`, `DATABASE_URL=${{Postgres.DATABASE_URL}}`, `TELEGRAM_BOT_TOKEN`.
    - **Admin Panel:** Root directory `admin`, Build `npm install && npm run build`, Output directory `dist`, Variable: `VITE_API_BASE_URL`.
+
+## Docker Development
+
+Copy `.env.example` to `.env`, set `POSTGRES_PASSWORD`, `JWT_SECRET`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_BOT_USERNAME`, and `CORS_ORIGIN`, then run:
+
+```bash
+docker compose up --build
+```
+
+Services:
+
+- API: `http://localhost:3000`
+- Admin panel: `http://localhost:8080`
+- PostgreSQL: internal Compose service `postgres`
+- Redis: internal Compose service `redis`
+- Telegram bot: `bot`
+- Reminder worker: `reminders`
+
+Health endpoints:
+
+- `GET /health/live` checks process liveness
+- `GET /health/ready` checks PostgreSQL connectivity
+- `GET /health` remains the general database health endpoint
+
+## CI
+
+GitHub Actions validates backend tests, backend build, production dependency audit, admin dependencies, and admin production build on pushes and pull requests.

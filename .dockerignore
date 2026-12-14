@@ -1,0 +1,10 @@
+node_modules
+admin/node_modules
+dist
+admin/dist
+.git
+.env
+.env.*
+!.env.example
+coverage
+*.log

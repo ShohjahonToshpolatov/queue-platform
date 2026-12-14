@@ -531,3 +531,56 @@ td {
 .small {
   font-size: 12px;
 }
+
+@media (max-width: 640px) {
+  .main-content {
+    margin: 16px auto;
+    padding: 0 12px;
+  }
+
+  .sidebar {
+    position: sticky;
+    top: 0;
+    z-index: 20;
+  }
+
+  .sidebar-nav {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .sidebar-footer {
+    display: none;
+  }
+
+  .section-header,
+  .qr-card-header,
+  .topbar {
+    align-items: flex-start;
+  }
+
+  .timeline-row {
+    grid-template-columns: 58px 1fr;
+  }
+
+  .timeline-row .actions-cell {
+    grid-column: 1 / -1;
+  }
+
+  .filters,
+  .row-gap,
+  .actions-cell {
+    width: 100%;
+  }
+
+  .filters input,
+  .filters select,
+  .filters .btn {
+    min-width: 0;
+    flex: 1 1 140px;
+  }
+
+  .modal-card {
+    max-height: calc(100vh - 32px);
+  }
+}
