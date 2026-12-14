@@ -1,5 +1,6 @@
 import crypto from 'crypto';
 import type { Pool, PoolClient, QueryResult } from 'pg';
+import { formatUtcInTimeZone } from '../../src/utils/time';
 
 interface BusinessRow {
   id: string;
@@ -60,9 +61,32 @@ interface WorkingHourRow {
   is_day_off: boolean;
 }
 
+interface ClientRow {
+  id: string;
+  business_id: string;
+  telegram_id: number | null;
+  full_name: string;
+  phone: string;
+  created_at: string;
+  updated_at: string;
+}
+
+interface BookingRow {
+  id: string;
+  business_id: string;
+  staff_id: string;
+  service_id: string;
+  client_id: string;
+  start_time: string;
+  end_time: string;
+  status: string;
+  created_at: string;
+  updated_at: string;
+}
+
 /**
- * Lightweight in-memory PostgreSQL pool mock enforcing tenant scoping and unique constraints
- * for fast, deterministic multi-tenant HTTP isolation tests.
+ * Lightweight in-memory PostgreSQL pool mock enforcing tenant scoping, unique constraints,
+ * and booking overlap rules for deterministic tests.
  */
 export class InMemoryPool {
   public businesses: BusinessRow[] = [];
@@ -71,6 +95,8 @@ export class InMemoryPool {
   public staff: StaffRow[] = [];
   public staffServices: StaffServiceRow[] = [];
   public workingHours: WorkingHourRow[] = [];
+  public clients: ClientRow[] = [];
+  public bookings: BookingRow[] = [];
 
   async connect(): Promise<PoolClient> {
     const client = {
@@ -91,7 +117,19 @@ export class InMemoryPool {
       return { rows: [{ '?column?': 1 }], rowCount: 1 } as unknown as QueryResult;
     }
 
-    // INSERT businesses
+    // BUSINESSES
+    if (sql === 'SELECT timezone FROM businesses WHERE id = $1') {
+      const [id] = params as [string];
+      const rows = this.businesses.filter((b) => b.id === id).map((b) => ({ timezone: b.timezone }));
+      return { rows, rowCount: rows.length } as unknown as QueryResult;
+    }
+
+    if (sql.startsWith('SELECT id, name, business_type, business_code, timezone FROM businesses WHERE business_code = $1')) {
+      const [code] = params as [string];
+      const rows = this.businesses.filter((b) => b.business_code === code);
+      return { rows, rowCount: rows.length } as unknown as QueryResult;
+    }
+
     if (sql.startsWith('INSERT INTO businesses')) {
       const [name, business_type, business_code, timezone] = params as [
         string,
@@ -113,7 +151,7 @@ export class InMemoryPool {
       return { rows: [row], rowCount: 1 } as unknown as QueryResult;
     }
 
-    // INSERT users
+    // USERS
     if (sql.startsWith('INSERT INTO users')) {
       const [business_id, email, password_hash, full_name] = params as [
         string,
@@ -143,7 +181,6 @@ export class InMemoryPool {
       return { rows: [row], rowCount: 1 } as unknown as QueryResult;
     }
 
-    // SELECT user + business on login
     if (sql.includes('FROM users u INNER JOIN businesses b')) {
       const [email] = params as [string];
       const user = this.users.find((u) => u.email === email);
@@ -179,6 +216,35 @@ export class InMemoryPool {
       }
       const [businessId] = params as [string];
       const rows = this.services.filter((s) => s.business_id === businessId);
+      return { rows, rowCount: rows.length } as unknown as QueryResult;
+    }
+
+    if (sql.startsWith('SELECT id, duration_minutes, is_active FROM services WHERE id = $1 AND business_id = $2')) {
+      const [id, businessId] = params as [string, string];
+      const rows = this.services
+        .filter((s) => s.id === id && s.business_id === businessId)
+        .map((s) => ({
+          id: s.id,
+          duration_minutes: s.duration_minutes,
+          is_active: s.is_active,
+        }));
+      return { rows, rowCount: rows.length } as unknown as QueryResult;
+    }
+
+    if (sql.startsWith('SELECT s.duration_minutes, s.is_active FROM services s INNER JOIN staff_services ss')) {
+      const [serviceId, businessId, staffId] = params as [string, string, string];
+      const assigned = this.staffServices.some(
+        (ss) =>
+          ss.business_id === businessId &&
+          ss.service_id === serviceId &&
+          ss.staff_id === staffId
+      );
+      if (!assigned) {
+        return { rows: [], rowCount: 0 } as unknown as QueryResult;
+      }
+      const rows = this.services
+        .filter((s) => s.id === serviceId && s.business_id === businessId)
+        .map((s) => ({ duration_minutes: s.duration_minutes, is_active: s.is_active }));
       return { rows, rowCount: rows.length } as unknown as QueryResult;
     }
 
@@ -226,17 +292,13 @@ export class InMemoryPool {
       const assignments = setClause.split(',').map((part) => part.trim());
       assignments.forEach((assign) => {
         if (assign.startsWith('name = $')) {
-          const idx = Number(assign.split('$')[1]) - 1;
-          service.name = params[idx] as string;
+          service.name = params[Number(assign.split('$')[1]) - 1] as string;
         } else if (assign.startsWith('duration_minutes = $')) {
-          const idx = Number(assign.split('$')[1]) - 1;
-          service.duration_minutes = params[idx] as number;
+          service.duration_minutes = params[Number(assign.split('$')[1]) - 1] as number;
         } else if (assign.startsWith('price_amount = $')) {
-          const idx = Number(assign.split('$')[1]) - 1;
-          service.price_amount = Number(params[idx]).toFixed(2);
+          service.price_amount = Number(params[Number(assign.split('$')[1]) - 1]).toFixed(2);
         } else if (assign.startsWith('is_active = $')) {
-          const idx = Number(assign.split('$')[1]) - 1;
-          service.is_active = params[idx] as boolean;
+          service.is_active = params[Number(assign.split('$')[1]) - 1] as boolean;
         }
       });
       service.updated_at = new Date().toISOString();
@@ -276,11 +338,15 @@ export class InMemoryPool {
       return { rows, rowCount: rows.length } as unknown as QueryResult;
     }
 
-    if (sql === 'SELECT id FROM staff WHERE id = $1 AND business_id = $2') {
+    if (
+      sql === 'SELECT id FROM staff WHERE id = $1 AND business_id = $2' ||
+      sql === 'SELECT id, is_active FROM staff WHERE id = $1 AND business_id = $2' ||
+      sql === 'SELECT id, is_active FROM staff WHERE id = $1 AND business_id = $2 FOR UPDATE'
+    ) {
       const [id, businessId] = params as [string, string];
       const rows = this.staff
         .filter((s) => s.id === id && s.business_id === businessId)
-        .map((s) => ({ id: s.id }));
+        .map((s) => ({ id: s.id, is_active: s.is_active }));
       return { rows, rowCount: rows.length } as unknown as QueryResult;
     }
 
@@ -339,6 +405,17 @@ export class InMemoryPool {
     }
 
     // STAFF SERVICES
+    if (sql.startsWith('SELECT 1 FROM staff_services WHERE business_id = $1 AND staff_id = $2 AND service_id = $3')) {
+      const [businessId, staffId, serviceId] = params as [string, string, string];
+      const exists = this.staffServices.some(
+        (ss) =>
+          ss.business_id === businessId &&
+          ss.staff_id === staffId &&
+          ss.service_id === serviceId
+      );
+      return { rows: exists ? [{ '?column?': 1 }] : [], rowCount: exists ? 1 : 0 } as unknown as QueryResult;
+    }
+
     if (sql.startsWith('DELETE FROM staff_services WHERE business_id = $1 AND staff_id = $2')) {
       const [businessId, staffId] = params as [string, string];
       this.staffServices = this.staffServices.filter(
@@ -354,6 +431,23 @@ export class InMemoryPool {
     }
 
     // WORKING HOURS
+    if (sql.startsWith('SELECT start_time, end_time, is_day_off FROM working_hours WHERE business_id = $1 AND staff_id = $2 AND day_of_week = $3')) {
+      const [businessId, staffId, dayOfWeek] = params as [string, string, number];
+      const rows = this.workingHours
+        .filter(
+          (w) =>
+            w.business_id === businessId &&
+            w.staff_id === staffId &&
+            w.day_of_week === dayOfWeek
+        )
+        .map((w) => ({
+          start_time: w.start_time,
+          end_time: w.end_time,
+          is_day_off: w.is_day_off,
+        }));
+      return { rows, rowCount: rows.length } as unknown as QueryResult;
+    }
+
     if (sql.startsWith('SELECT id, business_id, staff_id, day_of_week, start_time, end_time, is_day_off FROM working_hours')) {
       if (sql.includes('WHERE id = $1 AND business_id = $2')) {
         const [id, businessId] = params as [string, string];
@@ -448,6 +542,205 @@ export class InMemoryPool {
         (w) => !(w.id === id && w.business_id === businessId)
       );
       return { rows: [], rowCount: before - this.workingHours.length } as unknown as QueryResult;
+    }
+
+    // CLIENTS
+    if (sql.startsWith('INSERT INTO clients (business_id, telegram_id, full_name, phone) VALUES ($1, $2, $3, $4) ON CONFLICT')) {
+      const [business_id, telegram_id, full_name, phone] = params as [
+        string,
+        number,
+        string,
+        string,
+      ];
+      const existing = this.clients.find(
+        (c) => c.business_id === business_id && c.telegram_id === telegram_id
+      );
+      if (existing) {
+        existing.full_name = full_name;
+        existing.phone = phone;
+        existing.updated_at = new Date().toISOString();
+        return { rows: [{ id: existing.id }], rowCount: 1 } as unknown as QueryResult;
+      }
+      const now = new Date().toISOString();
+      const row: ClientRow = {
+        id: crypto.randomUUID(),
+        business_id,
+        telegram_id,
+        full_name,
+        phone,
+        created_at: now,
+        updated_at: now,
+      };
+      this.clients.push(row);
+      return { rows: [{ id: row.id }], rowCount: 1 } as unknown as QueryResult;
+    }
+
+    if (sql.startsWith('SELECT id FROM clients WHERE business_id = $1 AND phone = $2 AND telegram_id IS NULL')) {
+      const [business_id, phone] = params as [string, string];
+      const rows = this.clients
+        .filter((c) => c.business_id === business_id && c.phone === phone && c.telegram_id === null)
+        .map((c) => ({ id: c.id }));
+      return { rows, rowCount: rows.length } as unknown as QueryResult;
+    }
+
+    if (sql.startsWith('UPDATE clients SET full_name = $1')) {
+      const [full_name, id, business_id] = params as [string, string, string];
+      const c = this.clients.find((row) => row.id === id && row.business_id === business_id);
+      if (c) {
+        c.full_name = full_name;
+      }
+      return { rows: [], rowCount: c ? 1 : 0 } as unknown as QueryResult;
+    }
+
+    if (sql.startsWith('INSERT INTO clients (business_id, telegram_id, full_name, phone) VALUES ($1, NULL, $2, $3)')) {
+      const [business_id, full_name, phone] = params as [string, string, string];
+      const now = new Date().toISOString();
+      const row: ClientRow = {
+        id: crypto.randomUUID(),
+        business_id,
+        telegram_id: null,
+        full_name,
+        phone,
+        created_at: now,
+        updated_at: now,
+      };
+      this.clients.push(row);
+      return { rows: [{ id: row.id }], rowCount: 1 } as unknown as QueryResult;
+    }
+
+    // BOOKINGS
+    if (sql.startsWith('SELECT start_time, end_time, status FROM bookings')) {
+      const [businessId, staffId, dayEndIso, dayStartIso] = params as [
+        string,
+        string,
+        string,
+        string,
+      ];
+      const dayEndMs = new Date(dayEndIso).getTime();
+      const dayStartMs = new Date(dayStartIso).getTime();
+      const rows = this.bookings.filter(
+        (b) =>
+          b.business_id === businessId &&
+          b.staff_id === staffId &&
+          (b.status === 'pending' || b.status === 'confirmed') &&
+          new Date(b.start_time).getTime() < dayEndMs &&
+          new Date(b.end_time).getTime() > dayStartMs
+      );
+      return { rows, rowCount: rows.length } as unknown as QueryResult;
+    }
+
+    if (sql.startsWith('SELECT id FROM bookings WHERE business_id = $1 AND staff_id = $2')) {
+      const [businessId, staffId, endIso, startIso] = params as [
+        string,
+        string,
+        string,
+        string,
+      ];
+      const endMs = new Date(endIso).getTime();
+      const startMs = new Date(startIso).getTime();
+      const rows = this.bookings
+        .filter(
+          (b) =>
+            b.business_id === businessId &&
+            b.staff_id === staffId &&
+            (b.status === 'pending' || b.status === 'confirmed') &&
+            new Date(b.start_time).getTime() < endMs &&
+            new Date(b.end_time).getTime() > startMs
+        )
+        .map((b) => ({ id: b.id }));
+      return { rows, rowCount: rows.length } as unknown as QueryResult;
+    }
+
+    if (sql.startsWith('INSERT INTO bookings')) {
+      const [business_id, staff_id, service_id, client_id, start_time, end_time, status] =
+        params as [string, string, string, string, string, string, string];
+      const startMs = new Date(start_time).getTime();
+      const endMs = new Date(end_time).getTime();
+
+      const conflict = this.bookings.some(
+        (b) =>
+          b.business_id === business_id &&
+          b.staff_id === staff_id &&
+          (b.status === 'pending' || b.status === 'confirmed') &&
+          new Date(b.start_time).getTime() < endMs &&
+          new Date(b.end_time).getTime() > startMs
+      );
+      if (conflict) {
+        const err = new Error('exclusion constraint violation') as Error & { code: string };
+        err.code = '23P01';
+        throw err;
+      }
+
+      const now = new Date().toISOString();
+      const row: BookingRow = {
+        id: crypto.randomUUID(),
+        business_id,
+        staff_id,
+        service_id,
+        client_id,
+        start_time,
+        end_time,
+        status,
+        created_at: now,
+        updated_at: now,
+      };
+      this.bookings.push(row);
+      return { rows: [row], rowCount: 1 } as unknown as QueryResult;
+    }
+
+    if (sql.includes('FROM bookings b INNER JOIN businesses biz')) {
+      const businessId = params[0] as string;
+      const biz = this.businesses.find((b) => b.id === businessId);
+      let rows = this.bookings.filter((b) => b.business_id === businessId);
+
+      // Parse optional filter values based on SQL conditions
+      let pIdx = 1;
+      if (sql.includes('b.status = $')) {
+        const status = params[pIdx++] as string;
+        rows = rows.filter((b) => b.status === status);
+      }
+      if (sql.includes('b.staff_id = $')) {
+        const staffId = params[pIdx++] as string;
+        rows = rows.filter((b) => b.staff_id === staffId);
+      }
+      if (sql.includes('::date = $') && biz) {
+        const dateFilter = params[pIdx++] as string;
+        rows = rows.filter(
+          (b) => formatUtcInTimeZone(new Date(b.start_time), biz.timezone).date === dateFilter
+        );
+      }
+
+      const enriched = rows
+        .map((b) => {
+          const st = this.staff.find((s) => s.id === b.staff_id);
+          const sv = this.services.find((s) => s.id === b.service_id);
+          const cl = this.clients.find((c) => c.id === b.client_id);
+          return {
+            ...b,
+            staff_name: st?.full_name,
+            service_name: sv?.name,
+            service_duration_minutes: sv?.duration_minutes,
+            service_price_amount: sv?.price_amount,
+            client_name: cl?.full_name,
+            client_phone: cl?.phone,
+          };
+        })
+        .sort((a, b) => new Date(a.start_time).getTime() - new Date(b.start_time).getTime());
+
+      return { rows: enriched, rowCount: enriched.length } as unknown as QueryResult;
+    }
+
+    if (sql.startsWith('UPDATE bookings SET status = $1')) {
+      const [status, bookingId, businessId] = params as [string, string, string];
+      const booking = this.bookings.find(
+        (b) => b.id === bookingId && b.business_id === businessId
+      );
+      if (!booking) {
+        return { rows: [], rowCount: 0 } as unknown as QueryResult;
+      }
+      booking.status = status;
+      booking.updated_at = new Date().toISOString();
+      return { rows: [booking], rowCount: 1 } as unknown as QueryResult;
     }
 
     throw new Error(`Unhandled SQL in InMemoryPool: ${sql}`);

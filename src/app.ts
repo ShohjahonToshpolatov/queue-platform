@@ -7,6 +7,7 @@ import { loadConfig } from './config/env';
 import { pool } from './db/pool';
 import { errorHandler } from './middleware/errorHandler';
 import { authRouter } from './routes/auth.routes';
+import { bookingRouter } from './routes/booking.routes';
 import { healthRouter } from './routes/health.routes';
 import { serviceRouter } from './routes/service.routes';
 import { staffRouter } from './routes/staff.routes';
@@ -53,6 +54,7 @@ export function createApp(options: CreateAppOptions = {}) {
   app.use('/api/services', serviceRouter);
   app.use('/api/staff', staffRouter);
   app.use('/api/working-hours', workingHoursRouter);
+  app.use('/api/bookings', bookingRouter);
 
   app.use(errorHandler);
   return app;
