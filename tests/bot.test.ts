@@ -260,4 +260,190 @@ describe('Telegram booking bot flow (grammY)', () => {
     });
     expect(String(calls.at(-1)?.payload.text)).toContain('Business not found');
   });
+
+  it('supports plain /start instructions, Back navigation, and My Bookings cancellation', async () => {
+    const bot = setupTestBot();
+
+    // Plain /start without business_code shows QR/link guidance + My Bookings button
+    await bot.handleUpdate({
+      update_id: 10,
+      message: {
+        message_id: 10,
+        date: 1700000000,
+        chat: { id: 42, type: 'private', first_name: 'Sardor' },
+        from: { id: 777, is_bot: false, first_name: 'Sardor' },
+        text: '/start',
+        entities: [{ offset: 0, length: 6, type: 'bot_command' }],
+      },
+    });
+    expect(String(calls.at(-1)?.payload.text)).toContain('QR code');
+
+    // Create a booking first, then list & cancel it via My Bookings
+    const upcoming = getUpcomingDates('Asia/Tashkent', 7);
+    await bot.handleUpdate({
+      update_id: 11,
+      message: {
+        message_id: 11,
+        date: 1700000001,
+        chat: { id: 42, type: 'private', first_name: 'Sardor' },
+        from: { id: 777, is_bot: false, first_name: 'Sardor' },
+        text: `/start ${businessCode}`,
+        entities: [{ offset: 0, length: 6, type: 'bot_command' }],
+      },
+    });
+    await bot.handleUpdate({
+      update_id: 12,
+      callback_query: {
+        id: 'cb-10',
+        from: { id: 777, is_bot: false, first_name: 'Sardor' },
+        chat_instance: 'ci-2',
+        data: `svc:${serviceId}`,
+        message: {
+          message_id: 11,
+          date: 1700000001,
+          chat: { id: 42, type: 'private', first_name: 'Sardor' },
+          text: 'services',
+        },
+      },
+    });
+    // Go back to services
+    await bot.handleUpdate({
+      update_id: 13,
+      callback_query: {
+        id: 'cb-11',
+        from: { id: 777, is_bot: false, first_name: 'Sardor' },
+        chat_instance: 'ci-2',
+        data: 'back:services',
+        message: {
+          message_id: 11,
+          date: 1700000001,
+          chat: { id: 42, type: 'private', first_name: 'Sardor' },
+          text: 'staff',
+        },
+      },
+    });
+    expect(String(calls.at(-1)?.payload.text)).toContain('Select a service');
+
+    // Complete a booking for tomorrow, then cancel via cancel_my:<id>
+    await bot.handleUpdate({
+      update_id: 14,
+      callback_query: {
+        id: 'cb-12',
+        from: { id: 777, is_bot: false, first_name: 'Sardor' },
+        chat_instance: 'ci-2',
+        data: `svc:${serviceId}`,
+        message: {
+          message_id: 11,
+          date: 1700000001,
+          chat: { id: 42, type: 'private', first_name: 'Sardor' },
+          text: 'services',
+        },
+      },
+    });
+    await bot.handleUpdate({
+      update_id: 15,
+      callback_query: {
+        id: 'cb-13',
+        from: { id: 777, is_bot: false, first_name: 'Sardor' },
+        chat_instance: 'ci-2',
+        data: `stf:${staffId}`,
+        message: {
+          message_id: 11,
+          date: 1700000001,
+          chat: { id: 42, type: 'private', first_name: 'Sardor' },
+          text: 'staff',
+        },
+      },
+    });
+    await bot.handleUpdate({
+      update_id: 16,
+      callback_query: {
+        id: 'cb-14',
+        from: { id: 777, is_bot: false, first_name: 'Sardor' },
+        chat_instance: 'ci-2',
+        data: `date:${upcoming[1]}`,
+        message: {
+          message_id: 11,
+          date: 1700000001,
+          chat: { id: 42, type: 'private', first_name: 'Sardor' },
+          text: 'date',
+        },
+      },
+    });
+    await bot.handleUpdate({
+      update_id: 17,
+      callback_query: {
+        id: 'cb-15',
+        from: { id: 777, is_bot: false, first_name: 'Sardor' },
+        chat_instance: 'ci-2',
+        data: 'slot:0',
+        message: {
+          message_id: 11,
+          date: 1700000001,
+          chat: { id: 42, type: 'private', first_name: 'Sardor' },
+          text: 'slot',
+        },
+      },
+    });
+    await bot.handleUpdate({
+      update_id: 18,
+      message: {
+        message_id: 12,
+        date: 1700000002,
+        chat: { id: 42, type: 'private', first_name: 'Sardor' },
+        from: { id: 777, is_bot: false, first_name: 'Sardor' },
+        text: '+998901234567',
+      },
+    });
+    await bot.handleUpdate({
+      update_id: 19,
+      callback_query: {
+        id: 'cb-16',
+        from: { id: 777, is_bot: false, first_name: 'Sardor' },
+        chat_instance: 'ci-2',
+        data: 'confirm_booking',
+        message: {
+          message_id: 13,
+          date: 1700000003,
+          chat: { id: 42, type: 'private', first_name: 'Sardor' },
+          text: 'confirm',
+        },
+      },
+    });
+
+    const createdBookingId = mockPool.bookings[0].id;
+    await bot.handleUpdate({
+      update_id: 20,
+      callback_query: {
+        id: 'cb-17',
+        from: { id: 777, is_bot: false, first_name: 'Sardor' },
+        chat_instance: 'ci-2',
+        data: 'my_bookings_all',
+        message: {
+          message_id: 14,
+          date: 1700000004,
+          chat: { id: 42, type: 'private', first_name: 'Sardor' },
+          text: 'start',
+        },
+      },
+    });
+    expect(String(calls.at(-1)?.payload.text)).toContain('Smile Dental');
+
+    await bot.handleUpdate({
+      update_id: 21,
+      callback_query: {
+        id: 'cb-18',
+        from: { id: 777, is_bot: false, first_name: 'Sardor' },
+        chat_instance: 'ci-2',
+        data: `cancel_my:${createdBookingId}`,
+        message: {
+          message_id: 14,
+          date: 1700000004,
+          chat: { id: 42, type: 'private', first_name: 'Sardor' },
+          text: 'my bookings',
+        },
+      },
+    });
+    expect(mockPool.bookings[0].status).toBe('cancelled');
+  });
 });

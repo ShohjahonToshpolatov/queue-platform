@@ -14,14 +14,24 @@ export function getDbPool(req: Request): Pool {
   return (req.app.locals.dbPool as Pool | undefined) ?? pool;
 }
 
+export interface OwnerAuthContext {
+  userId: string;
+  businessId: string;
+  role: string;
+}
+
 /**
  * Extracts verified tenant auth context from the request.
  */
-export function getAuthContext(req: Request): AuthContext {
+export function getAuthContext(req: Request): OwnerAuthContext {
   if (!req.auth?.businessId || !req.auth?.userId) {
     throw new HttpError(401, 'Authentication required');
   }
-  return req.auth;
+  return {
+    userId: req.auth.userId,
+    businessId: req.auth.businessId,
+    role: req.auth.role,
+  };
 }
 
 /**

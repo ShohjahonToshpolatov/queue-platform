@@ -1,8 +1,12 @@
 import {
+  AdminBusinessOverview,
   AuthSession,
+  AvailableSlotItem,
   BookingItem,
   BookingStatus,
+  BusinessInfo,
   BusinessType,
+  ClientSummaryItem,
   ServiceItem,
   StaffItem,
   WorkingHourItem,
@@ -71,13 +75,22 @@ export const api = {
     });
   },
 
+  getMyBusiness(token: string): Promise<{ business: BusinessInfo; botUsername: string | null }> {
+    return request<{ business: BusinessInfo; botUsername: string | null }>(
+      '/api/business/me',
+      {},
+      token
+    );
+  },
+
   async listBookings(
     token: string,
-    filters: { date?: string; status?: BookingStatus | '' }
+    filters: { date?: string; status?: BookingStatus | ''; staffId?: string }
   ): Promise<BookingItem[]> {
     const params = new URLSearchParams();
     if (filters.date) params.set('date', filters.date);
     if (filters.status) params.set('status', filters.status);
+    if (filters.staffId) params.set('staffId', filters.staffId);
     const qs = params.toString();
     const res = await request<{ bookings: BookingItem[] }>(
       `/api/bookings${qs ? `?${qs}` : ''}`,
@@ -85,6 +98,39 @@ export const api = {
       token
     );
     return res.bookings;
+  },
+
+  async getAvailability(
+    token: string,
+    staffId: string,
+    serviceId: string,
+    date: string
+  ): Promise<AvailableSlotItem[]> {
+    const params = new URLSearchParams({ staffId, serviceId, date });
+    const res = await request<{ slots: AvailableSlotItem[] }>(
+      `/api/bookings/availability?${params.toString()}`,
+      {},
+      token
+    );
+    return res.slots;
+  },
+
+  async createBooking(
+    token: string,
+    payload: {
+      staffId: string;
+      serviceId: string;
+      startTime: string;
+      client: { fullName: string; phone: string };
+      status?: 'pending' | 'confirmed';
+    }
+  ): Promise<BookingItem> {
+    const res = await request<{ booking: BookingItem }>(
+      '/api/bookings',
+      { method: 'POST', body: JSON.stringify(payload) },
+      token
+    );
+    return res.booking;
   },
 
   async updateBookingStatus(
@@ -101,6 +147,12 @@ export const api = {
       token
     );
     return res.booking;
+  },
+
+  async listClients(token: string, query?: string): Promise<ClientSummaryItem[]> {
+    const qs = query ? `?q=${encodeURIComponent(query)}` : '';
+    const res = await request<{ clients: ClientSummaryItem[] }>(`/api/clients${qs}`, {}, token);
+    return res.clients;
   },
 
   async listServices(token: string): Promise<ServiceItem[]> {
@@ -195,21 +247,56 @@ export const api = {
     return res.workingHours;
   },
 
-  async upsertWorkingHour(
+  async bulkUpsertWorkingHours(
+    token: string,
+    staffId: string,
+    days: Array<{ dayOfWeek: number; startTime: string; endTime: string; isDayOff: boolean }>
+  ): Promise<WorkingHourItem[]> {
+    const res = await request<{ workingHours: WorkingHourItem[] }>(
+      '/api/working-hours/bulk',
+      { method: 'PUT', body: JSON.stringify({ staffId, days }) },
+      token
+    );
+    return res.workingHours;
+  },
+
+  adminListBusinesses(
+    token: string
+  ): Promise<{ businesses: AdminBusinessOverview[]; botUsername: string | null }> {
+    return request<{ businesses: AdminBusinessOverview[]; botUsername: string | null }>(
+      '/api/admin/businesses',
+      {},
+      token
+    );
+  },
+
+  adminCreateBusiness(
     token: string,
     payload: {
-      staffId: string;
-      dayOfWeek: number;
-      startTime: string;
-      endTime: string;
-      isDayOff: boolean;
+      businessName: string;
+      businessType: BusinessType;
+      timezone: string;
+      fullName: string;
+      email: string;
+      password: string;
     }
-  ): Promise<WorkingHourItem> {
-    const res = await request<{ workingHour: WorkingHourItem }>(
-      '/api/working-hours',
+  ): Promise<AuthSession> {
+    return request<AuthSession>(
+      '/api/admin/businesses',
       { method: 'POST', body: JSON.stringify(payload) },
       token
     );
-    return res.workingHour;
+  },
+
+  adminSetBusinessStatus(
+    token: string,
+    businessId: string,
+    isActive: boolean
+  ): Promise<{ business: { id: string; is_active: boolean } }> {
+    return request<{ business: { id: string; is_active: boolean } }>(
+      `/api/admin/businesses/${businessId}/status`,
+      { method: 'PATCH', body: JSON.stringify({ isActive }) },
+      token
+    );
   },
 };

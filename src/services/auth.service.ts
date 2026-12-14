@@ -49,9 +49,10 @@ export type LoginInput = z.infer<typeof loginSchema>;
 
 export interface AuthResponse {
   token: string;
+  botUsername: string | null;
   user: {
     id: string;
-    business_id: string;
+    business_id: string | null;
     email: string;
     full_name: string;
     role: string;
@@ -62,7 +63,8 @@ export interface AuthResponse {
     business_type: string;
     business_code: string;
     timezone: string;
-  };
+    is_active?: boolean;
+  } | null;
 }
 
 function generateBusinessCode(businessName: string): string {
@@ -75,7 +77,7 @@ function generateBusinessCode(businessName: string): string {
   return slug ? `${slug}-${suffix}` : `biz-${suffix}`;
 }
 
-function signAuthToken(userId: string, businessId: string, role: string): string {
+function signAuthToken(userId: string, businessId: string | null, role: string): string {
   const secret = requireJwtSecret();
   const config = loadConfig();
   const options: SignOptions = {
@@ -114,10 +116,11 @@ export async function registerOwner(
       business_type: string;
       business_code: string;
       timezone: string;
+      is_active: boolean;
     }>(
       `INSERT INTO businesses (name, business_type, business_code, timezone)
        VALUES ($1, $2, $3, $4)
-       RETURNING id, name, business_type, business_code, timezone`,
+       RETURNING id, name, business_type, business_code, timezone, is_active`,
       [input.businessName, input.businessType, businessCode, input.timezone]
     );
     const business = businessResult.rows[0];
@@ -139,7 +142,12 @@ export async function registerOwner(
     await client.query('COMMIT');
 
     const token = signAuthToken(user.id, user.business_id, user.role);
-    return { token, user, business };
+    return {
+      token,
+      botUsername: loadConfig().telegramBotUsername ?? null,
+      user,
+      business,
+    };
   } catch (error: unknown) {
     await client.query('ROLLBACK');
     const pgError = error as { code?: string };
@@ -153,7 +161,7 @@ export async function registerOwner(
 }
 
 /**
- * Authenticates an existing business owner/admin and issues a short-lived JWT.
+ * Authenticates an owner, admin, or platform super_admin and issues a short-lived JWT.
  */
 export async function loginOwner(
   input: LoginInput,
@@ -161,15 +169,16 @@ export async function loginOwner(
 ): Promise<AuthResponse> {
   const result = await dbPool.query<{
     user_id: string;
-    business_id: string;
+    business_id: string | null;
     email: string;
     password_hash: string;
     full_name: string;
     role: string;
-    business_name: string;
-    business_type: string;
-    business_code: string;
-    timezone: string;
+    business_name: string | null;
+    business_type: string | null;
+    business_code: string | null;
+    timezone: string | null;
+    business_is_active: boolean | null;
   }>(
     `SELECT
        u.id AS user_id,
@@ -181,9 +190,10 @@ export async function loginOwner(
        b.name AS business_name,
        b.business_type,
        b.business_code,
-       b.timezone
+       b.timezone,
+       b.is_active AS business_is_active
      FROM users u
-     INNER JOIN businesses b ON b.id = u.business_id
+     LEFT JOIN businesses b ON b.id = u.business_id
      WHERE u.email = $1`,
     [input.email]
   );
@@ -198,10 +208,15 @@ export async function loginOwner(
     throw new HttpError(401, 'Invalid email or password');
   }
 
+  if (row.role !== 'super_admin' && row.business_is_active === false) {
+    throw new HttpError(403, 'Business account is suspended');
+  }
+
   const token = signAuthToken(row.user_id, row.business_id, row.role);
 
   return {
     token,
+    botUsername: loadConfig().telegramBotUsername ?? null,
     user: {
       id: row.user_id,
       business_id: row.business_id,
@@ -209,12 +224,16 @@ export async function loginOwner(
       full_name: row.full_name,
       role: row.role,
     },
-    business: {
-      id: row.business_id,
-      name: row.business_name,
-      business_type: row.business_type,
-      business_code: row.business_code,
-      timezone: row.timezone,
-    },
+    business:
+      row.business_id && row.business_name
+        ? {
+            id: row.business_id,
+            name: row.business_name,
+            business_type: row.business_type!,
+            business_code: row.business_code!,
+            timezone: row.timezone!,
+            is_active: row.business_is_active ?? true,
+          }
+        : null,
   };
 }

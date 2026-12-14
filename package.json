@@ -11,6 +11,7 @@
     "bot:prod": "node dist/bot/startBot.js",
     "migrate": "tsx src/db/migrate.ts",
     "migrate:prod": "node dist/db/migrate.js",
+    "seed:admin": "tsx src/db/seedAdmin.ts",
     "test": "vitest run"
   },
   "dependencies": {

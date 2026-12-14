@@ -16,6 +16,8 @@ export interface AppConfig {
   corsOrigin?: string;
   telegramBotToken?: string;
   telegramBotUsername?: string;
+  superAdminEmail?: string;
+  superAdminPassword?: string;
 }
 
 /**
@@ -36,6 +38,8 @@ export function loadConfig(): AppConfig {
     corsOrigin: process.env.CORS_ORIGIN || undefined,
     telegramBotToken: process.env.TELEGRAM_BOT_TOKEN || undefined,
     telegramBotUsername: process.env.TELEGRAM_BOT_USERNAME || undefined,
+    superAdminEmail: process.env.SUPER_ADMIN_EMAIL || undefined,
+    superAdminPassword: process.env.SUPER_ADMIN_PASSWORD || undefined,
   };
 }
 

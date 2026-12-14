@@ -1,5 +1,7 @@
 import { NextFunction, Request, Response } from 'express';
 import {
+  bulkUpsertWorkingHours,
+  bulkWorkingHoursSchema,
   deleteWorkingHour,
   getWorkingHourById,
   listWorkingHours,
@@ -64,6 +66,21 @@ export async function remove(req: Request, res: Response, next: NextFunction): P
     const workingHourId = parseUuidParam(req.params.id, 'working hour id');
     await deleteWorkingHour(businessId, workingHourId, getDbPool(req));
     res.status(204).send();
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function bulkUpsert(
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> {
+  try {
+    const { businessId } = getAuthContext(req);
+    const input = bulkWorkingHoursSchema.parse(req.body);
+    const workingHours = await bulkUpsertWorkingHours(businessId, input, getDbPool(req));
+    res.status(200).json({ workingHours });
   } catch (error) {
     next(error);
   }

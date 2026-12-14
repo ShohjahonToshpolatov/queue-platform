@@ -1,8 +1,32 @@
 import { FormEvent, useEffect, useState } from 'react';
 import { api, ApiError } from '../api/client';
-import { ServiceItem, StaffItem, WorkingHourItem } from '../types';
+import { ServiceItem, StaffItem } from '../types';
 
-const DAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const DAY_NAMES = [
+  'Sunday',
+  'Monday',
+  'Tuesday',
+  'Wednesday',
+  'Thursday',
+  'Friday',
+  'Saturday',
+];
+
+interface DayDraft {
+  dayOfWeek: number;
+  startTime: string;
+  endTime: string;
+  isDayOff: boolean;
+}
+
+function defaultWeekDraft(): DayDraft[] {
+  return DAY_NAMES.map((_, dayOfWeek) => ({
+    dayOfWeek,
+    startTime: '09:00',
+    endTime: '18:00',
+    isDayOff: dayOfWeek === 0,
+  }));
+}
 
 interface StaffTabProps {
   token: string;
@@ -21,11 +45,8 @@ export function StaffTab({ token, onUnauthorized }: StaffTabProps) {
   const [selectedServiceIds, setSelectedServiceIds] = useState<string[]>([]);
 
   const [hoursStaffId, setHoursStaffId] = useState<string | null>(null);
-  const [workingHours, setWorkingHours] = useState<WorkingHourItem[]>([]);
-  const [dayOfWeek, setDayOfWeek] = useState(1);
-  const [startTime, setStartTime] = useState('09:00');
-  const [endTime, setEndTime] = useState('18:00');
-  const [isDayOff, setIsDayOff] = useState(false);
+  const [weekDraft, setWeekDraft] = useState<DayDraft[]>(defaultWeekDraft);
+  const [hoursSavedMessage, setHoursSavedMessage] = useState<string | null>(null);
 
   const [error, setError] = useState<string | null>(null);
 
@@ -52,9 +73,30 @@ export function StaffTab({ token, onUnauthorized }: StaffTabProps) {
   }, []);
 
   async function loadHours(staffId: string) {
+    setHoursSavedMessage(null);
     try {
       setHoursStaffId(staffId);
-      setWorkingHours(await api.listWorkingHours(token, staffId));
+      const existing = await api.listWorkingHours(token, staffId);
+      const map = new Map(existing.map((w) => [w.day_of_week, w]));
+      setWeekDraft(
+        DAY_NAMES.map((_, dayOfWeek) => {
+          const found = map.get(dayOfWeek);
+          if (found) {
+            return {
+              dayOfWeek,
+              startTime: found.start_time.slice(0, 5),
+              endTime: found.end_time.slice(0, 5),
+              isDayOff: found.is_day_off,
+            };
+          }
+          return {
+            dayOfWeek,
+            startTime: '09:00',
+            endTime: '18:00',
+            isDayOff: dayOfWeek === 0,
+          };
+        })
+      );
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) {
         onUnauthorized();
@@ -119,26 +161,27 @@ export function StaffTab({ token, onUnauthorized }: StaffTabProps) {
     }
   }
 
-  async function handleSaveHour(e: FormEvent) {
+  async function handleSaveWeek(e: FormEvent) {
     e.preventDefault();
     if (!hoursStaffId) return;
     setError(null);
+    setHoursSavedMessage(null);
     try {
-      await api.upsertWorkingHour(token, {
-        staffId: hoursStaffId,
-        dayOfWeek,
-        startTime,
-        endTime,
-        isDayOff,
-      });
-      await loadHours(hoursStaffId);
+      await api.bulkUpsertWorkingHours(token, hoursStaffId, weekDraft);
+      setHoursSavedMessage('Weekly schedule saved!');
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) {
         onUnauthorized();
         return;
       }
-      setError(err instanceof Error ? err.message : 'Failed to save working hour');
+      setError(err instanceof Error ? err.message : 'Failed to save working hours');
     }
+  }
+
+  function updateDayDraft(dayOfWeek: number, patch: Partial<DayDraft>) {
+    setWeekDraft((prev) =>
+      prev.map((d) => (d.dayOfWeek === dayOfWeek ? { ...d, ...patch } : d))
+    );
   }
 
   return (
@@ -228,6 +271,7 @@ export function StaffTab({ token, onUnauthorized }: StaffTabProps) {
                   <tr>
                     <th>Name</th>
                     <th>Role</th>
+                    <th>Services</th>
                     <th>Status</th>
                     <th>Actions</th>
                   </tr>
@@ -237,6 +281,7 @@ export function StaffTab({ token, onUnauthorized }: StaffTabProps) {
                     <tr key={m.id}>
                       <td>{m.full_name}</td>
                       <td>{m.role_title || '-'}</td>
+                      <td>{m.service_ids?.length ?? 0}</td>
                       <td>{m.is_active ? 'Active' : 'Inactive'}</td>
                       <td className="actions-cell">
                         <button
@@ -251,7 +296,7 @@ export function StaffTab({ token, onUnauthorized }: StaffTabProps) {
                           className="btn btn-small btn-primary"
                           onClick={() => void loadHours(m.id)}
                         >
-                          Hours
+                          Schedule
                         </button>
                       </td>
                     </tr>
@@ -266,79 +311,87 @@ export function StaffTab({ token, onUnauthorized }: StaffTabProps) {
       {hoursStaffId && (
         <section className="card">
           <div className="section-header">
-            <h2>
-              Working Hours —{' '}
-              {staffList.find((m) => m.id === hoursStaffId)?.full_name ?? 'Staff'}
-            </h2>
-            <button
-              type="button"
-              className="btn btn-secondary btn-small"
-              onClick={() => setHoursStaffId(null)}
-            >
-              Close
-            </button>
+            <div>
+              <h2>
+                Weekly Working Hours —{' '}
+                {staffList.find((m) => m.id === hoursStaffId)?.full_name ?? 'Staff'}
+              </h2>
+              <p className="muted small">Configure all 7 days and save in one click</p>
+            </div>
+            <div className="row-gap">
+              <button
+                type="button"
+                className="btn btn-secondary btn-small"
+                onClick={() => setWeekDraft(defaultWeekDraft())}
+              >
+                Preset Mon–Sat 09:00–18:00
+              </button>
+              <button
+                type="button"
+                className="btn btn-secondary btn-small"
+                onClick={() => setHoursStaffId(null)}
+              >
+                Close
+              </button>
+            </div>
           </div>
 
-          <form onSubmit={handleSaveHour} className="filters">
-            <select
-              value={dayOfWeek}
-              onChange={(e) => setDayOfWeek(Number(e.target.value))}
-            >
-              {DAY_NAMES.map((label, idx) => (
-                <option key={label} value={idx}>
-                  {label}
-                </option>
-              ))}
-            </select>
-            <input
-              type="time"
-              value={startTime}
-              onChange={(e) => setStartTime(e.target.value)}
-            />
-            <input
-              type="time"
-              value={endTime}
-              onChange={(e) => setEndTime(e.target.value)}
-            />
-            <label className="checkbox-row">
-              <input
-                type="checkbox"
-                checked={isDayOff}
-                onChange={(e) => setIsDayOff(e.target.checked)}
-              />
-              Day off
-            </label>
-            <button type="submit" className="btn btn-primary btn-small">
-              Save Day
-            </button>
-          </form>
-
-          {workingHours.length === 0 ? (
-            <p className="muted">No working hours configured for this staff member.</p>
-          ) : (
-            <div className="table-wrap" style={{ marginTop: '12px' }}>
+          <form onSubmit={handleSaveWeek} className="stack">
+            <div className="table-wrap">
               <table>
                 <thead>
                   <tr>
                     <th>Day</th>
                     <th>Start</th>
                     <th>End</th>
-                    <th>Status</th>
+                    <th>Day Off</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {workingHours.map((wh) => (
-                    <tr key={wh.id}>
-                      <td>{DAY_NAMES[wh.day_of_week]}</td>
-                      <td>{wh.start_time.slice(0, 5)}</td>
-                      <td>{wh.end_time.slice(0, 5)}</td>
-                      <td>{wh.is_day_off ? 'Day Off' : 'Working'}</td>
+                  {weekDraft.map((d) => (
+                    <tr key={d.dayOfWeek}>
+                      <td>{DAY_NAMES[d.dayOfWeek]}</td>
+                      <td>
+                        <input
+                          type="time"
+                          disabled={d.isDayOff}
+                          value={d.startTime}
+                          onChange={(e) =>
+                            updateDayDraft(d.dayOfWeek, { startTime: e.target.value })
+                          }
+                        />
+                      </td>
+                      <td>
+                        <input
+                          type="time"
+                          disabled={d.isDayOff}
+                          value={d.endTime}
+                          onChange={(e) =>
+                            updateDayDraft(d.dayOfWeek, { endTime: e.target.value })
+                          }
+                        />
+                      </td>
+                      <td>
+                        <input
+                          type="checkbox"
+                          checked={d.isDayOff}
+                          onChange={(e) =>
+                            updateDayDraft(d.dayOfWeek, { isDayOff: e.target.checked })
+                          }
+                        />
+                      </td>
                     </tr>
                   ))}
                 </tbody>
               </table>
             </div>
-          )}
+            {hoursSavedMessage && <div className="alert-success">{hoursSavedMessage}</div>}
+            <div>
+              <button type="submit" className="btn btn-primary">
+                Save Weekly Schedule
+              </button>
+            </div>
+          </form>
         </section>
       )}
     </div>

@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import {
+  bulkUpsert,
   getById,
   list,
   remove,
@@ -14,5 +15,6 @@ workingHoursRouter.use(authenticateOwner);
 workingHoursRouter.get('/', list);
 workingHoursRouter.get('/:id', getById);
 workingHoursRouter.post('/', upsert);
+workingHoursRouter.put('/bulk', bulkUpsert);
 workingHoursRouter.patch('/:id', update);
 workingHoursRouter.delete('/:id', remove);

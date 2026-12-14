@@ -3,10 +3,10 @@ export type BookingStatus = 'pending' | 'confirmed' | 'cancelled' | 'completed';
 
 export interface AuthUser {
   id: string;
-  business_id: string;
+  business_id: string | null;
   email: string;
   full_name: string;
-  role: string;
+  role: 'super_admin' | 'owner' | 'admin' | string;
 }
 
 export interface BusinessInfo {
@@ -15,12 +15,14 @@ export interface BusinessInfo {
   business_type: BusinessType;
   business_code: string;
   timezone: string;
+  is_active?: boolean;
 }
 
 export interface AuthSession {
   token: string;
+  botUsername?: string | null;
   user: AuthUser;
-  business: BusinessInfo;
+  business: BusinessInfo | null;
 }
 
 export interface ServiceItem {
@@ -52,6 +54,13 @@ export interface WorkingHourItem {
   is_day_off: boolean;
 }
 
+export interface AvailableSlotItem {
+  startTime: string;
+  endTime: string;
+  localStart: string;
+  localEnd: string;
+}
+
 export interface BookingItem {
   id: string;
   business_id: string;
@@ -67,4 +76,30 @@ export interface BookingItem {
   service_price_amount?: string;
   client_name?: string;
   client_phone?: string;
+}
+
+export interface ClientSummaryItem {
+  id: string;
+  business_id: string;
+  telegram_id: number | null;
+  full_name: string;
+  phone: string;
+  bookings_count: number;
+  last_booking_at: string | null;
+  created_at: string;
+}
+
+export interface AdminBusinessOverview {
+  id: string;
+  name: string;
+  business_type: BusinessType;
+  business_code: string;
+  timezone: string;
+  is_active: boolean;
+  created_at: string;
+  owner_email: string | null;
+  owner_name: string | null;
+  staff_count: number;
+  services_count: number;
+  bookings_count: number;
 }

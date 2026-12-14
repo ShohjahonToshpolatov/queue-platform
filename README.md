@@ -125,6 +125,8 @@ cd admin && npm run build
 | `CORS_ORIGIN` | Allowed frontend origin(s), comma-separated (e.g. `https://admin.example.com`) |
 | `TELEGRAM_BOT_TOKEN` | Bot token issued by `@BotFather` |
 | `TELEGRAM_BOT_USERNAME` | Bot username (without `@`) for generating `t.me/<bot>?start=<business_code>` links |
+| `SUPER_ADMIN_EMAIL` | Optional email for seeding the platform `super_admin` account on startup |
+| `SUPER_ADMIN_PASSWORD` | Optional password for seeding the platform `super_admin` account on startup |
 
 In `admin/.env.example`:
 

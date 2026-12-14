@@ -199,4 +199,66 @@ describe('Multi-tenant isolation & security', () => {
       .send('{"broken":');
     expect(badJson.status).toBe(400);
   });
+
+  it('enforces super_admin vs business owner role boundaries and isolates clients', async () => {
+    // Owners cannot access super_admin endpoints
+    const ownerAdminAttempt = await request(app)
+      .get('/api/admin/businesses')
+      .set('Authorization', `Bearer ${tokenA}`);
+    expect(ownerAdminAttempt.status).toBe(403);
+
+    // Seed super_admin via env helper
+    process.env.SUPER_ADMIN_EMAIL = 'platform@example.com';
+    process.env.SUPER_ADMIN_PASSWORD = 'SuperAdminPassword123!';
+    const { ensureSuperAdminFromEnv } = await import('../src/db/seedAdmin');
+    await ensureSuperAdminFromEnv(asPgPool(mockPool));
+
+    const superLogin = await request(app).post('/api/auth/login').send({
+      email: 'platform@example.com',
+      password: 'SuperAdminPassword123!',
+    });
+    expect(superLogin.status).toBe(200);
+    expect(superLogin.body.user.role).toBe('super_admin');
+    expect(superLogin.body.business).toBeNull();
+    const superToken = superLogin.body.token;
+
+    // Super admin can list businesses and suspend Business B
+    const listBiz = await request(app)
+      .get('/api/admin/businesses')
+      .set('Authorization', `Bearer ${superToken}`);
+    expect(listBiz.status).toBe(200);
+    expect(listBiz.body.businesses.length).toBe(2);
+
+    const suspendB = await request(app)
+      .patch(`/api/admin/businesses/${businessIdB}/status`)
+      .set('Authorization', `Bearer ${superToken}`)
+      .send({ isActive: false });
+    expect(suspendB.status).toBe(200);
+
+    // Suspended Business B owner cannot log in
+    const blockedLogin = await request(app).post('/api/auth/login').send({
+      email: 'beta@example.com',
+      password: 'Password123!',
+    });
+    expect(blockedLogin.status).toBe(403);
+
+    // Super admin token cannot access tenant-only /api/services
+    const superTenantAttempt = await request(app)
+      .get('/api/services')
+      .set('Authorization', `Bearer ${superToken}`);
+    expect(superTenantAttempt.status).toBe(403);
+
+    // Business A can inspect /api/business/me and /api/clients (isolated from B)
+    const meA = await request(app)
+      .get('/api/business/me')
+      .set('Authorization', `Bearer ${tokenA}`);
+    expect(meA.status).toBe(200);
+    expect(meA.body.business.id).toBe(businessIdA);
+
+    const clientsA = await request(app)
+      .get('/api/clients')
+      .set('Authorization', `Bearer ${tokenA}`);
+    expect(clientsA.status).toBe(200);
+    expect(clientsA.body.clients).toEqual([]);
+  });
 });

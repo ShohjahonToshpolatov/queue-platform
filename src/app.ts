@@ -6,8 +6,11 @@ import { Pool } from 'pg';
 import { loadConfig } from './config/env';
 import { pool } from './db/pool';
 import { errorHandler } from './middleware/errorHandler';
+import { adminRouter } from './routes/admin.routes';
 import { authRouter } from './routes/auth.routes';
 import { bookingRouter } from './routes/booking.routes';
+import { businessRouter } from './routes/business.routes';
+import { clientRouter } from './routes/client.routes';
 import { healthRouter } from './routes/health.routes';
 import { serviceRouter } from './routes/service.routes';
 import { staffRouter } from './routes/staff.routes';
@@ -51,6 +54,9 @@ export function createApp(options: CreateAppOptions = {}) {
     app.use('/api/auth', authRouter);
   }
 
+  app.use('/api/admin', adminRouter);
+  app.use('/api/business', businessRouter);
+  app.use('/api/clients', clientRouter);
   app.use('/api/services', serviceRouter);
   app.use('/api/staff', staffRouter);
   app.use('/api/working-hours', workingHoursRouter);

@@ -4,24 +4,21 @@ import { requireJwtSecret } from '../config/env';
 
 interface TokenClaims extends JwtPayload {
   user_id?: string;
-  business_id?: string;
+  business_id?: string | null;
   role?: string;
 }
 
-/**
- * Verifies the Bearer JWT and attaches user_id and business_id to the request.
- */
-export function authenticateOwner(req: Request, res: Response, next: NextFunction): void {
+function parseToken(req: Request, res: Response, next: NextFunction): TokenClaims | null {
   const authHeader = req.headers.authorization;
   if (!authHeader || !authHeader.startsWith('Bearer ')) {
     res.status(401).json({ error: 'Authentication required' });
-    return;
+    return null;
   }
 
   const token = authHeader.slice('Bearer '.length).trim();
   if (!token) {
     res.status(401).json({ error: 'Authentication required' });
-    return;
+    return null;
   }
 
   let secret: string;
@@ -29,24 +26,59 @@ export function authenticateOwner(req: Request, res: Response, next: NextFunctio
     secret = requireJwtSecret();
   } catch (error) {
     next(error);
-    return;
+    return null;
   }
 
   try {
     const decoded = jwt.verify(token, secret, { algorithms: ['HS256'] }) as TokenClaims;
-    if (!decoded.user_id || !decoded.business_id) {
+    if (!decoded.user_id || !decoded.role) {
       res.status(401).json({ error: 'Invalid token payload' });
-      return;
+      return null;
     }
-
-    req.auth = {
-      userId: decoded.user_id,
-      businessId: decoded.business_id,
-      role: decoded.role || 'owner',
-    };
-    req.businessId = decoded.business_id;
-    next();
+    return decoded;
   } catch {
     res.status(401).json({ error: 'Invalid or expired token' });
+    return null;
   }
+}
+
+/**
+ * Verifies the Bearer JWT for a business owner/admin and attaches business_id to the request.
+ */
+export function authenticateOwner(req: Request, res: Response, next: NextFunction): void {
+  const decoded = parseToken(req, res, next);
+  if (!decoded) return;
+
+  if (decoded.role === 'super_admin' || !decoded.business_id) {
+    res.status(403).json({ error: 'Business owner access required' });
+    return;
+  }
+
+  req.auth = {
+    userId: decoded.user_id!,
+    businessId: decoded.business_id,
+    role: decoded.role!,
+  };
+  req.businessId = decoded.business_id;
+  next();
+}
+
+/**
+ * Verifies the Bearer JWT for the platform super admin.
+ */
+export function authenticateSuperAdmin(req: Request, res: Response, next: NextFunction): void {
+  const decoded = parseToken(req, res, next);
+  if (!decoded) return;
+
+  if (decoded.role !== 'super_admin') {
+    res.status(403).json({ error: 'Platform super admin access required' });
+    return;
+  }
+
+  req.auth = {
+    userId: decoded.user_id!,
+    businessId: null,
+    role: 'super_admin',
+  };
+  next();
 }

@@ -37,6 +37,28 @@ export const updateWorkingHourSchema = z
     message: 'At least one field must be provided for update',
   });
 
+export const bulkWorkingHoursSchema = z
+  .object({
+    staffId: z.string().uuid(),
+    days: z
+      .array(
+        z
+          .object({
+            dayOfWeek: z.number().int().min(0).max(6),
+            startTime: timeStringSchema,
+            endTime: timeStringSchema,
+            isDayOff: z.boolean().default(false),
+          })
+          .strict()
+          .refine((d) => timeToSeconds(d.endTime) > timeToSeconds(d.startTime), {
+            message: 'endTime must be after startTime',
+          })
+      )
+      .min(1)
+      .max(7),
+  })
+  .strict();
+
 export interface WorkingHourRecord {
   id: string;
   business_id: string;
@@ -185,5 +207,49 @@ export async function deleteWorkingHour(
   );
   if ((result.rowCount ?? 0) === 0) {
     throw new HttpError(404, 'Working hour not found');
+  }
+}
+
+/**
+ * Replaces/upserts multiple weekly working hour rows for a single staff member atomically.
+ */
+export async function bulkUpsertWorkingHours(
+  businessId: string,
+  input: z.infer<typeof bulkWorkingHoursSchema>,
+  dbPool: Pool = pool
+): Promise<WorkingHourRecord[]> {
+  const staffCheck = await dbPool.query(
+    'SELECT id FROM staff WHERE id = $1 AND business_id = $2',
+    [input.staffId, businessId]
+  );
+  if (!staffCheck.rows[0]) {
+    throw new HttpError(404, 'Staff member not found');
+  }
+
+  const client = await dbPool.connect();
+  const saved: WorkingHourRecord[] = [];
+  try {
+    await client.query('BEGIN');
+    for (const day of input.days) {
+      const res = await client.query<WorkingHourRecord>(
+        `INSERT INTO working_hours (business_id, staff_id, day_of_week, start_time, end_time, is_day_off)
+         VALUES ($1, $2, $3, $4, $5, $6)
+         ON CONFLICT (business_id, staff_id, day_of_week)
+         DO UPDATE SET
+           start_time = EXCLUDED.start_time,
+           end_time = EXCLUDED.end_time,
+           is_day_off = EXCLUDED.is_day_off
+         RETURNING id, business_id, staff_id, day_of_week, start_time, end_time, is_day_off`,
+        [businessId, input.staffId, day.dayOfWeek, day.startTime, day.endTime, day.isDayOff]
+      );
+      saved.push(res.rows[0]);
+    }
+    await client.query('COMMIT');
+    return saved.sort((a, b) => a.day_of_week - b.day_of_week);
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
+  } finally {
+    client.release();
   }
 }

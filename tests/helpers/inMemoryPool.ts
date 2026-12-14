@@ -8,13 +8,14 @@ interface BusinessRow {
   business_type: string;
   business_code: string;
   timezone: string;
+  is_active: boolean;
   created_at: string;
   updated_at: string;
 }
 
 interface UserRow {
   id: string;
-  business_id: string;
+  business_id: string | null;
   email: string;
   password_hash: string;
   full_name: string;
@@ -124,10 +125,45 @@ export class InMemoryPool {
       return { rows, rowCount: rows.length } as unknown as QueryResult;
     }
 
-    if (sql.startsWith('SELECT id, name, business_type, business_code, timezone FROM businesses WHERE business_code = $1')) {
+    if (sql.startsWith('SELECT id, name, business_type, business_code, timezone, is_active FROM businesses WHERE id = $1')) {
+      const [id] = params as [string];
+      const rows = this.businesses.filter((b) => b.id === id);
+      return { rows, rowCount: rows.length } as unknown as QueryResult;
+    }
+
+    if (sql.startsWith('SELECT id, name, business_type, business_code, timezone, is_active FROM businesses WHERE business_code = $1')) {
       const [code] = params as [string];
       const rows = this.businesses.filter((b) => b.business_code === code);
       return { rows, rowCount: rows.length } as unknown as QueryResult;
+    }
+
+    if (sql.includes('FROM businesses b LEFT JOIN users u')) {
+      const rows = this.businesses.map((b) => {
+        const owner = this.users.find((u) => u.business_id === b.id && u.role === 'owner');
+        return {
+          id: b.id,
+          name: b.name,
+          business_type: b.business_type,
+          business_code: b.business_code,
+          timezone: b.timezone,
+          is_active: b.is_active,
+          created_at: b.created_at,
+          owner_email: owner?.email ?? null,
+          owner_name: owner?.full_name ?? null,
+          staff_count: this.staff.filter((s) => s.business_id === b.id).length,
+          services_count: this.services.filter((s) => s.business_id === b.id).length,
+          bookings_count: this.bookings.filter((bk) => bk.business_id === b.id).length,
+        };
+      });
+      return { rows, rowCount: rows.length } as unknown as QueryResult;
+    }
+
+    if (sql.startsWith('UPDATE businesses SET is_active = $1')) {
+      const [isActive, id] = params as [boolean, string];
+      const biz = this.businesses.find((b) => b.id === id);
+      if (!biz) return { rows: [], rowCount: 0 } as unknown as QueryResult;
+      biz.is_active = isActive;
+      return { rows: [{ id: biz.id, is_active: biz.is_active }], rowCount: 1 } as unknown as QueryResult;
     }
 
     if (sql.startsWith('INSERT INTO businesses')) {
@@ -144,6 +180,7 @@ export class InMemoryPool {
         business_type,
         business_code,
         timezone,
+        is_active: true,
         created_at: now,
         updated_at: now,
       };
@@ -152,6 +189,29 @@ export class InMemoryPool {
     }
 
     // USERS
+    if (sql === 'SELECT id FROM users WHERE email = $1') {
+      const [email] = params as [string];
+      const rows = this.users.filter((u) => u.email === email).map((u) => ({ id: u.id }));
+      return { rows, rowCount: rows.length } as unknown as QueryResult;
+    }
+
+    if (sql.startsWith('INSERT INTO users (business_id, email, password_hash, full_name, role) VALUES (NULL')) {
+      const [email, password_hash] = params as [string, string];
+      const now = new Date().toISOString();
+      const row: UserRow = {
+        id: crypto.randomUUID(),
+        business_id: null,
+        email,
+        password_hash,
+        full_name: 'Platform Super Admin',
+        role: 'super_admin',
+        created_at: now,
+        updated_at: now,
+      };
+      this.users.push(row);
+      return { rows: [row], rowCount: 1 } as unknown as QueryResult;
+    }
+
     if (sql.startsWith('INSERT INTO users')) {
       const [business_id, email, password_hash, full_name] = params as [
         string,
@@ -181,13 +241,15 @@ export class InMemoryPool {
       return { rows: [row], rowCount: 1 } as unknown as QueryResult;
     }
 
-    if (sql.includes('FROM users u INNER JOIN businesses b')) {
+    if (sql.includes('FROM users u LEFT JOIN businesses b')) {
       const [email] = params as [string];
       const user = this.users.find((u) => u.email === email);
       if (!user) {
         return { rows: [], rowCount: 0 } as unknown as QueryResult;
       }
-      const business = this.businesses.find((b) => b.id === user.business_id)!;
+      const business = user.business_id
+        ? this.businesses.find((b) => b.id === user.business_id) ?? null
+        : null;
       return {
         rows: [
           {
@@ -197,10 +259,11 @@ export class InMemoryPool {
             password_hash: user.password_hash,
             full_name: user.full_name,
             role: user.role,
-            business_name: business.name,
-            business_type: business.business_type,
-            business_code: business.business_code,
-            timezone: business.timezone,
+            business_name: business?.name ?? null,
+            business_type: business?.business_type ?? null,
+            business_code: business?.business_code ?? null,
+            timezone: business?.timezone ?? null,
+            business_is_active: business?.is_active ?? null,
           },
         ],
         rowCount: 1,
@@ -767,6 +830,81 @@ export class InMemoryPool {
       booking.status = status;
       booking.updated_at = new Date().toISOString();
       return { rows: [booking], rowCount: 1 } as unknown as QueryResult;
+    }
+
+    if (sql.includes('FROM clients c LEFT JOIN bookings b')) {
+      const businessId = params[0] as string;
+      const search = params[1] ? String(params[1]).replace(/%/g, '').toLowerCase() : null;
+      const rows = this.clients
+        .filter((c) => c.business_id === businessId)
+        .filter((c) =>
+          search
+            ? c.full_name.toLowerCase().includes(search) || c.phone.toLowerCase().includes(search)
+            : true
+        )
+        .map((c) => {
+          const bks = this.bookings.filter(
+            (b) => b.client_id === c.id && b.business_id === businessId
+          );
+          const sorted = [...bks].sort(
+            (a, b) => new Date(b.start_time).getTime() - new Date(a.start_time).getTime()
+          );
+          return {
+            ...c,
+            bookings_count: bks.length,
+            last_booking_at: sorted[0]?.start_time ?? null,
+          };
+        });
+      return { rows, rowCount: rows.length } as unknown as QueryResult;
+    }
+
+    if (sql.includes('FROM bookings bk INNER JOIN clients cl')) {
+      const telegramId = params[0] as number;
+      const businessId = params[1] as string | undefined;
+      const nowMs = Date.now();
+      const rows = this.bookings
+        .filter((bk) => {
+          const cl = this.clients.find(
+            (c) => c.id === bk.client_id && c.business_id === bk.business_id
+          );
+          return (
+            cl?.telegram_id === telegramId &&
+            (bk.status === 'pending' || bk.status === 'confirmed') &&
+            new Date(bk.end_time).getTime() > nowMs &&
+            (!businessId || bk.business_id === businessId)
+          );
+        })
+        .map((bk) => {
+          const biz = this.businesses.find((b) => b.id === bk.business_id)!;
+          const sv = this.services.find((s) => s.id === bk.service_id)!;
+          const st = this.staff.find((s) => s.id === bk.staff_id)!;
+          return {
+            id: bk.id,
+            business_id: bk.business_id,
+            business_name: biz.name,
+            timezone: biz.timezone,
+            service_name: sv.name,
+            staff_name: st.full_name,
+            start_time: bk.start_time,
+            end_time: bk.end_time,
+            status: bk.status,
+          };
+        });
+      return { rows, rowCount: rows.length } as unknown as QueryResult;
+    }
+
+    if (sql.startsWith("UPDATE bookings bk SET status = 'cancelled'")) {
+      const [bookingId, telegramId] = params as [string, number];
+      const bk = this.bookings.find((b) => b.id === bookingId);
+      if (!bk) return { rows: [], rowCount: 0 } as unknown as QueryResult;
+      const cl = this.clients.find(
+        (c) => c.id === bk.client_id && c.business_id === bk.business_id
+      );
+      if (cl?.telegram_id !== telegramId || (bk.status !== 'pending' && bk.status !== 'confirmed')) {
+        return { rows: [], rowCount: 0 } as unknown as QueryResult;
+      }
+      bk.status = 'cancelled';
+      return { rows: [], rowCount: 1 } as unknown as QueryResult;
     }
 
     throw new Error(`Unhandled SQL in InMemoryPool: ${sql}`);
