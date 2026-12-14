@@ -1,6 +1,8 @@
 import { NextFunction, Request, Response } from 'express';
 import jwt, { JwtPayload } from 'jsonwebtoken';
+import { Pool } from 'pg';
 import { requireJwtSecret } from '../config/env';
+import { pool } from '../db/pool';
 
 interface TokenClaims extends JwtPayload {
   user_id?: string;
@@ -45,12 +47,39 @@ function parseToken(req: Request, res: Response, next: NextFunction): TokenClaim
 /**
  * Verifies the Bearer JWT for a business owner/admin and attaches business_id to the request.
  */
-export function authenticateOwner(req: Request, res: Response, next: NextFunction): void {
+export async function authenticateOwner(
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> {
   const decoded = parseToken(req, res, next);
   if (!decoded) return;
 
-  if (decoded.role === 'super_admin' || !decoded.business_id) {
+  if (
+    decoded.role !== 'owner' &&
+    decoded.role !== 'admin'
+  ) {
     res.status(403).json({ error: 'Business owner access required' });
+    return;
+  }
+
+  if (!decoded.business_id) {
+    res.status(403).json({ error: 'Business owner access required' });
+    return;
+  }
+
+  try {
+    const dbPool = (req.app.locals.dbPool as Pool | undefined) ?? pool;
+    const business = await dbPool.query<{ is_active: boolean }>(
+      'SELECT is_active FROM businesses WHERE id = $1',
+      [decoded.business_id]
+    );
+    if (!business.rows[0]?.is_active) {
+      res.status(403).json({ error: 'Business account is suspended' });
+      return;
+    }
+  } catch (error) {
+    next(error);
     return;
   }
 
@@ -70,7 +99,7 @@ export function authenticateSuperAdmin(req: Request, res: Response, next: NextFu
   const decoded = parseToken(req, res, next);
   if (!decoded) return;
 
-  if (decoded.role !== 'super_admin') {
+  if (decoded.role !== 'super_admin' || decoded.business_id) {
     res.status(403).json({ error: 'Platform super admin access required' });
     return;
   }

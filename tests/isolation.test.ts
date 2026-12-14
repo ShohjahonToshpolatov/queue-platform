@@ -79,6 +79,38 @@ describe('Multi-tenant isolation & security', () => {
     expect(badToken.status).toBe(401);
   });
 
+  it('rejects validly signed tokens with invalid role or tenant claim combinations', async () => {
+    const invalidRoleToken = jwt.sign(
+      {
+        user_id: '00000000-0000-0000-0000-000000000001',
+        business_id: businessIdA,
+        role: 'billing_admin',
+      },
+      process.env.JWT_SECRET!,
+      { expiresIn: '1h' }
+    );
+
+    const invalidRoleResponse = await request(app)
+      .get('/api/services')
+      .set('Authorization', `Bearer ${invalidRoleToken}`);
+    expect(invalidRoleResponse.status).toBe(403);
+
+    const tenantSuperAdminToken = jwt.sign(
+      {
+        user_id: '00000000-0000-0000-0000-000000000002',
+        business_id: businessIdA,
+        role: 'super_admin',
+      },
+      process.env.JWT_SECRET!,
+      { expiresIn: '1h' }
+    );
+
+    const tenantSuperAdminResponse = await request(app)
+      .get('/api/admin/businesses')
+      .set('Authorization', `Bearer ${tenantSuperAdminToken}`);
+    expect(tenantSuperAdminResponse.status).toBe(403);
+  });
+
   it('isolates services across businesses (returns 404 on cross-tenant access)', async () => {
     const created = await request(app)
       .post('/api/services')
@@ -241,6 +273,11 @@ describe('Multi-tenant isolation & security', () => {
       password: 'Password123!',
     });
     expect(blockedLogin.status).toBe(403);
+
+    const suspendedTenantAttempt = await request(app)
+      .get('/api/services')
+      .set('Authorization', `Bearer ${tokenB}`);
+    expect(suspendedTenantAttempt.status).toBe(403);
 
     // Super admin token cannot access tenant-only /api/services
     const superTenantAttempt = await request(app)

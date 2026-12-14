@@ -125,6 +125,14 @@ export class InMemoryPool {
       return { rows, rowCount: rows.length } as unknown as QueryResult;
     }
 
+    if (sql === 'SELECT is_active FROM businesses WHERE id = $1') {
+      const [id] = params as [string];
+      const rows = this.businesses
+        .filter((b) => b.id === id)
+        .map((b) => ({ is_active: b.is_active }));
+      return { rows, rowCount: rows.length } as unknown as QueryResult;
+    }
+
     if (sql.startsWith('SELECT id, name, business_type, business_code, timezone, is_active FROM businesses WHERE id = $1')) {
       const [id] = params as [string];
       const rows = this.businesses.filter((b) => b.id === id);
