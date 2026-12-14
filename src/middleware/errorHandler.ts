@@ -36,6 +36,12 @@ export function errorHandler(
     return;
   }
 
+  const syntaxErr = err as { type?: string; status?: number };
+  if (err instanceof SyntaxError && syntaxErr.status === 400 && syntaxErr.type === 'entity.parse.failed') {
+    res.status(400).json({ error: 'Invalid JSON payload' });
+    return;
+  }
+
   console.error('Unhandled error:', err);
   res.status(500).json({ error: 'Internal server error' });
 }

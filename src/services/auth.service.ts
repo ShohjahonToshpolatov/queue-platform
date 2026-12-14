@@ -11,19 +11,38 @@ const SALT_ROUNDS = 12;
 
 export const BUSINESS_TYPES = ['barbershop', 'salon', 'dental', 'other'] as const;
 
-export const registerSchema = z.object({
-  businessName: z.string().trim().min(2).max(150),
-  businessType: z.enum(BUSINESS_TYPES),
-  timezone: z.string().trim().min(1).max(64).default('Asia/Tashkent'),
-  fullName: z.string().trim().min(2).max(150),
-  email: z.string().trim().email().max(255).transform((val) => val.toLowerCase()),
-  password: z.string().min(8).max(128),
-});
+function isValidIanaTimezone(tz: string): boolean {
+  try {
+    Intl.DateTimeFormat(undefined, { timeZone: tz });
+    return true;
+  } catch {
+    return false;
+  }
+}
 
-export const loginSchema = z.object({
-  email: z.string().trim().email().max(255).transform((val) => val.toLowerCase()),
-  password: z.string().min(1).max(128),
-});
+export const registerSchema = z
+  .object({
+    businessName: z.string().trim().min(2).max(150),
+    businessType: z.enum(BUSINESS_TYPES),
+    timezone: z
+      .string()
+      .trim()
+      .min(1)
+      .max(64)
+      .default('Asia/Tashkent')
+      .refine(isValidIanaTimezone, 'Invalid IANA timezone'),
+    fullName: z.string().trim().min(2).max(150),
+    email: z.string().trim().email().max(255).transform((val) => val.toLowerCase()),
+    password: z.string().min(8).max(128),
+  })
+  .strict();
+
+export const loginSchema = z
+  .object({
+    email: z.string().trim().email().max(255).transform((val) => val.toLowerCase()),
+    password: z.string().min(1).max(128),
+  })
+  .strict();
 
 export type RegisterInput = z.infer<typeof registerSchema>;
 export type LoginInput = z.infer<typeof loginSchema>;

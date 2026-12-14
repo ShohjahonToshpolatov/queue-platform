@@ -146,24 +146,32 @@ export async function updateWorkingHour(
     throw new HttpError(400, 'endTime must be after startTime');
   }
 
-  const result = await dbPool.query<WorkingHourRecord>(
-    `UPDATE working_hours
-     SET day_of_week = $1, start_time = $2, end_time = $3, is_day_off = $4
-     WHERE id = $5 AND business_id = $6
-     RETURNING id, business_id, staff_id, day_of_week, start_time, end_time, is_day_off`,
-    [
-      input.dayOfWeek ?? existing.day_of_week,
-      nextStart,
-      nextEnd,
-      input.isDayOff ?? existing.is_day_off,
-      workingHourId,
-      businessId,
-    ]
-  );
-  if (!result.rows[0]) {
-    throw new HttpError(404, 'Working hour not found');
+  try {
+    const result = await dbPool.query<WorkingHourRecord>(
+      `UPDATE working_hours
+       SET day_of_week = $1, start_time = $2, end_time = $3, is_day_off = $4
+       WHERE id = $5 AND business_id = $6
+       RETURNING id, business_id, staff_id, day_of_week, start_time, end_time, is_day_off`,
+      [
+        input.dayOfWeek ?? existing.day_of_week,
+        nextStart,
+        nextEnd,
+        input.isDayOff ?? existing.is_day_off,
+        workingHourId,
+        businessId,
+      ]
+    );
+    if (!result.rows[0]) {
+      throw new HttpError(404, 'Working hour not found');
+    }
+    return result.rows[0];
+  } catch (error: unknown) {
+    const pgError = error as { code?: string };
+    if (pgError.code === '23505') {
+      throw new HttpError(409, 'Working hour already exists for this staff member and day');
+    }
+    throw error;
   }
-  return result.rows[0];
 }
 
 export async function deleteWorkingHour(

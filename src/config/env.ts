@@ -13,6 +13,7 @@ export interface AppConfig {
   pgPassword?: string;
   jwtSecret?: string;
   jwtExpiresIn: string;
+  corsOrigin?: string;
 }
 
 /**
@@ -30,6 +31,7 @@ export function loadConfig(): AppConfig {
     pgPassword: process.env.PGPASSWORD || undefined,
     jwtSecret: process.env.JWT_SECRET || undefined,
     jwtExpiresIn: process.env.JWT_EXPIRES_IN || '24h',
+    corsOrigin: process.env.CORS_ORIGIN || undefined,
   };
 }
 
