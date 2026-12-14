@@ -44,6 +44,32 @@ export function loadConfig(): AppConfig {
 }
 
 /**
+ * Validates environment-dependent settings required by production processes.
+ */
+export function validateAppConfig(config: AppConfig): void {
+  if (config.nodeEnv !== 'production') {
+    return;
+  }
+
+  if (!config.jwtSecret || config.jwtSecret.trim().length < 32) {
+    throw new Error('JWT_SECRET must be set in production and be at least 32 characters long');
+  }
+
+  if (!config.corsOrigin || config.corsOrigin.trim().length === 0) {
+    throw new Error('CORS_ORIGIN must be set in production');
+  }
+
+  if (
+    !config.databaseUrl &&
+    (!config.pgDatabase || !config.pgHost || !config.pgUser)
+  ) {
+    throw new Error(
+      'DATABASE_URL or PGHOST, PGDATABASE, and PGUSER must be set in production'
+    );
+  }
+}
+
+/**
  * Returns JWT_SECRET from environment or throws so secrets are never silently defaulted.
  */
 export function requireJwtSecret(): string {

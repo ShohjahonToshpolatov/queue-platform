@@ -62,6 +62,13 @@ export function createApp(options: CreateAppOptions = {}) {
   app.use('/api/working-hours', workingHoursRouter);
   app.use('/api/bookings', bookingRouter);
 
+  app.use((req, res) => {
+    res.status(404).json({
+      error: 'Not found',
+      path: req.originalUrl,
+    });
+  });
+
   app.use(errorHandler);
   return app;
 }

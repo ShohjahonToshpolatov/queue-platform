@@ -1,8 +1,9 @@
 import { createApp } from './app';
-import { loadConfig } from './config/env';
+import { loadConfig, validateAppConfig } from './config/env';
 import { ensureSuperAdminFromEnv } from './db/seedAdmin';
 
 const config = loadConfig();
+validateAppConfig(config);
 const app = createApp();
 
 ensureSuperAdminFromEnv()
